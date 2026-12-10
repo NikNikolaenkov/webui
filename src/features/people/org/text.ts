@@ -8,7 +8,8 @@
 // Under a person — into that person's unit, with the subordinates who were in the same unit; onto a unit — under its
 // head, or without a manager when the unit has none or the person is its head. Pure, tested with node --test.
 
-import type { MoveTarget, TreePerson, TreeUnit } from '../tree';
+import { isLinked } from '../locks.ts';
+import { subordinatesOf, type MoveTarget, type TreePerson, type TreeUnit } from '../tree.ts';
 
 export type Translate = (key: string, text: string, opts?: Record<string, unknown>) => string;
 
@@ -39,10 +40,16 @@ export function moveText(
 
   const who = person(move.cardId);
   const name = who?.fullName ?? move.cardId;
+  const from = who?.unitId ?? null;
+  // Those whom PeopleForce places keep their unit (people-helper movePerson); they stay under the person.
+  const below = subordinatesOf(people, move.cardId);
+  const staying = (to: string | null) =>
+    to !== from && people.some((p) => below.has(p.cardId) && p.unitId === from && isLinked(p))
+      ? ` ${t('people.org.linkedStay', 'Subordinates from PeopleForce keep their unit.')}`
+      : '';
   if ('managerCardId' in move.target) {
     const manager = person(move.target.managerCardId);
     const to = manager?.unitId ?? null;
-    const from = who?.unitId ?? null;
     const description =
       to === from
         ? subordinates
@@ -51,7 +58,10 @@ export function moveText(
             'The person moves from «{{from}}» to the unit «{{unit}}» of {{manager}}; subordinates from «{{from}}» move with them.',
             { from: unitLabel(from), unit: unitLabel(to), manager: manager?.fullName ?? '' },
           );
-    return { title: title(name, manager?.fullName ?? move.target.managerCardId), description };
+    return {
+      title: title(name, manager?.fullName ?? move.target.managerCardId),
+      description: description + staying(to),
+    };
   }
 
   const target = unit(move.target.unitId);
@@ -65,5 +75,5 @@ export function moveText(
     });
   else if (head) lead = t('people.org.underHead', 'Onto a unit: under its head, {{name}}.', { name: head.fullName });
   else lead = t('people.org.noHeadMove', 'The unit has no head: the person will have no manager.');
-  return { title: title(name, label), description: `${lead} ${subordinates}` };
+  return { title: title(name, label), description: `${lead} ${subordinates}${staying(move.target.unitId)}` };
 }

@@ -264,13 +264,17 @@ export function OrgChart() {
 
   const refusal = useCallback(
     (plan: Extract<DropPlan, { kind: 'refused' }>, unit: boolean) =>
-      plan.reason === 'cycle'
+      plan.reason === 'peopleforce'
         ? unit
-          ? t('people.org.unitCycle', 'This would make a cycle: the new parent unit is inside this one')
-          : t('people.move.cycle', 'This would make a cycle: the new manager is in this person’s own branch')
-        : plan.reason === 'self'
-          ? t('people.move.self', 'A person cannot be their own manager')
-          : t('people.move.unknown', 'Unknown target'),
+          ? t('people.pf.noUnitMove', 'The parent unit comes from PeopleForce: change it there.')
+          : t('people.pf.noMove', 'The unit and the manager come from PeopleForce: change them there.')
+        : plan.reason === 'cycle'
+          ? unit
+            ? t('people.org.unitCycle', 'This would make a cycle: the new parent unit is inside this one')
+            : t('people.move.cycle', 'This would make a cycle: the new manager is in this person’s own branch')
+          : plan.reason === 'self'
+            ? t('people.move.self', 'A person cannot be their own manager')
+            : t('people.move.unknown', 'Unknown target'),
     [t],
   );
 

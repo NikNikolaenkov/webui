@@ -108,6 +108,8 @@ const OWN_TEXT: Record<string, string> = {
 /** A message for people: never a raw browser error. */
 export function describeError(err: unknown, t: Translate): string {
   if (err instanceof PeopleApiError) {
+    // A 503 of a running helper names the service it needs (PeopleForce, the archive): that is the useful text.
+    if (err.code === 'unavailable' && err.status === 503 && err.message) return err.message;
     if (OWN_TEXT[err.code]) return t(`people.error.${err.code}`, OWN_TEXT[err.code]);
     if (err.message) return err.message;
     return t('people.error.http', 'The people helper answered with an error.');

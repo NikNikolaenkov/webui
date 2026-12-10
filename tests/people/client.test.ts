@@ -117,6 +117,11 @@ test('error text: our codes translated, helper messages (already Ukrainian) kept
       new RegExp(`^T:people\\.error\\.${code}\\|`),
     );
   }
+  assert.equal(
+    describeError(new PeopleApiError(503, 'unavailable', 'PeopleForce недоступний: HTTP 500 на /divisions'), t),
+    'PeopleForce недоступний: HTTP 500 на /divisions',
+    'a service the helper needs is down: its own words, not «the helper is not running»',
+  );
   assert.match(describeError(new PeopleApiError(401, 'unauthorized', 'x'), t), /^T:people\.error\.unauthorized\|/);
   assert.equal(
     describeError(new PeopleApiError(409, 'conflict', 'Обліковий запис уже видалено'), t),

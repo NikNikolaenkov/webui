@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { MoveRight, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePeopleAccess } from '../access';
+import { isLinked } from '../locks';
 import { shouldLoadHr, type Person, type Unit } from '../model';
 import { personPath, useHrCard } from '../queries';
 import { unitPath } from '../tree';
@@ -170,10 +171,16 @@ export function PersonDrawer({
         <Button size="sm" onClick={() => navigate(personPath(person.cardId))}>
           {t('people.org.openCard', 'Open card')}
         </Button>
-        <Button size="sm" variant="outline" onClick={onMove}>
-          <MoveRight aria-hidden />
-          {t('people.card.move', 'Move')}
-        </Button>
+        {isLinked(person) ? (
+          <p className="text-xs text-muted-foreground">
+            {t('people.pf.noMove', 'The unit and the manager come from PeopleForce: change them there.')}
+          </p>
+        ) : (
+          <Button size="sm" variant="outline" onClick={onMove}>
+            <MoveRight aria-hidden />
+            {t('people.card.move', 'Move')}
+          </Button>
+        )}
       </div>
     </aside>
   );

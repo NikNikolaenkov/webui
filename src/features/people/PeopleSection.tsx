@@ -20,6 +20,7 @@ import { LinesPage } from './pages/Lines';
 import { OrgPage } from './pages/Org';
 import { PeoplePage } from './pages/People';
 import { PersonPage } from './pages/Person';
+import { SyncSettingsPage } from './pages/SyncSettings';
 
 /** A malformed %-sequence in the URL must not crash the section. */
 function decodeId(raw: string): string | null {
@@ -72,6 +73,8 @@ export function PeopleSection({ component }: { component: string }) {
       return <ExchangePage />;
     case 'PeopleFields':
       return <FieldsPage />;
+    case 'PeopleSync':
+      return <SyncSettingsPage />;
     default:
       return <Notice>{t('errors.unknownComponent', 'Unknown component: {{name}}', { name: component })}</Notice>;
   }

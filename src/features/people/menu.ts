@@ -27,6 +27,7 @@ export const PEOPLE_VIEWS = {
   discrepancies: 'CustomComponent/PeopleDiscrepancies',
   exchange: 'CustomComponent/PeopleExchange',
   fields: 'CustomComponent/PeopleFields',
+  sync: 'CustomComponent/PeopleSync',
 } as const;
 
 const ROLES: readonly PeopleRole[] = ['hr', 'support', 'admin'];
@@ -66,6 +67,7 @@ export function peopleLayout(role: PeopleRole | 'misconfigured', label: Label = 
       link('discrepancies', 'Discrepancies', 'triangle-alert', PEOPLE_VIEWS.discrepancies),
       link('exchange', 'Import / export', 'upload', PEOPLE_VIEWS.exchange),
       ...(isHrRole(role) ? [link('fields', 'Fields', 'sliders-horizontal', PEOPLE_VIEWS.fields)] : []),
+      ...(role === 'admin' ? [link('sync', 'PeopleForce', 'rotate-cw', PEOPLE_VIEWS.sync)] : []),
     ],
   };
 }

@@ -27,6 +27,7 @@ export interface ConfirmDialogProps {
   confirmLabel?: ReactNode;
   cancelLabel?: ReactNode;
   variant?: 'default' | 'destructive';
+  confirmDisabled?: boolean;
   onConfirm: () => unknown;
   onCancel?: () => void;
 }
@@ -44,6 +45,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   variant = 'default',
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -100,7 +102,7 @@ export function ConfirmDialog({
             type="button"
             variant={variant === 'destructive' ? 'destructive' : 'default'}
             onClick={() => void confirm()}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             aria-busy={pending || undefined}
           >
             {pending && <Loader2 className="animate-spin" />}

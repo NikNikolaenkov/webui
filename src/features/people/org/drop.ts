@@ -6,15 +6,16 @@
 
 // What dropping one org chart block on another means. A person onto a person goes under them; onto a unit block —
 // under the unit's head; a unit onto a unit becomes its child. Cycles are refused here, before any request (the
-// helper checks again and answers 409). Pure module, tested with node --test.
+// helper checks again and answers 409), and so are moves of what PeopleForce keeps (the helper answers 400). Pure module, tested with node --test.
 
 import { moveError, unitMoveError, type MoveError, type MoveTarget, type TreePerson, type TreeUnit } from '../tree.ts';
+import { isLinked, isLinkedUnit } from '../locks.ts';
 import { NO_UNIT, type NodeId } from './graph.ts';
 
 export type DropPlan =
   | { kind: 'person'; cardId: string; target: MoveTarget }
   | { kind: 'unit'; unitId: string; parentUnitId: string }
-  | { kind: 'refused'; reason: MoveError | 'unsupported' }
+  | { kind: 'refused'; reason: MoveError | 'unsupported' | 'peopleforce' }
   | { kind: 'noop' };
 
 const parse = (id: NodeId) =>
@@ -33,7 +34,9 @@ export function planDrop(
 
   if (from.kind === 'unit') {
     if (to.kind !== 'unit') return { kind: 'refused', reason: 'unsupported' };
-    if (units.find((u) => u.id === from.key)?.parentUnitId === to.key) return { kind: 'noop' };
+    const moved = units.find((u) => u.id === from.key);
+    if (moved?.parentUnitId === to.key) return { kind: 'noop' };
+    if (isLinkedUnit(moved)) return { kind: 'refused', reason: 'peopleforce' };
     const why = unitMoveError(units, from.key, to.key);
     return why ? { kind: 'refused', reason: why } : { kind: 'unit', unitId: from.key, parentUnitId: to.key };
   }
@@ -49,6 +52,7 @@ export function planDrop(
     const head = unit?.headCardId && unit.headCardId !== who.cardId ? unit.headCardId : null;
     if (unit && who.unitId === unit.id && (who.managerCardId ?? null) === head) return { kind: 'noop' };
   }
+  if (isLinked(who)) return { kind: 'refused', reason: 'peopleforce' };
   const why = moveError(people, units, who.cardId, moveTarget);
   return why ? { kind: 'refused', reason: why } : { kind: 'person', cardId: who.cardId, target: moveTarget };
 }
