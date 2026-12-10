@@ -2,9 +2,55 @@
 
 All notable changes to this project will be documented in this file. This project adheres to [Semantic Versioning](http://semver.org/).
 
-## [2.0.7] - Unreleased
+## [2.1.3] - 2026-12-03
 
 ### Fixed
+- Browser auto-translation (Chrome, Edge, Safari) is turned off for the web interface, which crashed with a `removeChild` error when the translator rewrote the page.
+- Forms: Save is enabled as soon as a field is edited, without leaving the field first, and the Delete, Cancel and Save buttons no longer move when the "Unsaved changes" label appears.
+
+## [2.1.2] - 2026-11-29
+
+### Fixed
+- Sign-in no longer sends `prompt=login`, so an existing single sign-on session at an external OpenID Connect provider is reused instead of asking for the login again.
+- Calendars, address books and mailboxes that still hold events, contacts or messages can be deleted. The delete confirmation says that their contents are deleted with them.
+- Dashboard:
+  - Counter charts drop to zero in empty intervals instead of repeating the last value, so a short burst (for example the morning DMARC and TLS reports) no longer shows as hours of steady activity.
+  - Pass, ham and other good series are drawn in teal and fail or spam in red, instead of the reverse.
+- Mail Rules editor: alternatives and exceptions keep their place. Adding an exception no longer moves the "Add alternative" button below it, and the add buttons are evenly spaced.
+
+## [2.1.1] - 2026-11-23
+
+### Added
+- Mail Rules editor: rules that apply only while the vacation response is in effect, stop-only rules, and replies sent to every message.
+
+### Changed
+- Mail Rules editor follows the new rule format: conditions that must all match, alternatives of which at least one must match, and exceptions, each explained in plain words.
+- Rule page with a summary of what the rule does, a Conditions step and an Actions step. Each action appears at most once, as a card added from grouped buttons.
+- Trash and Junk are ordinary move and copy targets, and read, flagged and not spam are shown by name instead of as keywords.
+- The rule summary is fully translatable: whole-sentence templates, plural forms and lists joined for the user's locale.
+
+## [2.1.0] - 2026-11-18
+
+### Added
+- Mail Rules editor under Account > Filters & Auto-Replies:
+    - Rules listed as readable sentences, with an enable switch and reordering by drag and drop, keyboard or menu.
+    - Rule builder with "all / any" conditions, exceptions and actions on compact rows.
+- Blocked senders and Safe senders pages under Account > Filters & Auto-Replies.
+- Vacation Response page with a date range picker.
+- Weekly schedule editor for working hours (Account > Calendars > Settings) and mail rule schedules.
+- Searchable time zone picker that shows UTC offsets and offers the browser's time zone.
+- Local time and local date fields, with a time input that follows the 12-hour or 24-hour clock of the user's locale.
+- Pasting several values at once into list fields, with duplicate and invalid entry reporting.
+
+### Changed
+- Map entries use the value format their key declares in the schema, so the maximum disk space quota is entered with the size field (unit selector) and shown with units.
+- Account pages follow the account selected in the top bar, including management settings.
+- Forms check required fields and minimum item counts inside nested lists before saving.
+
+### Fixed
+- Lists below their minimum number of entries are reported on the field before saving.
+- On phones, select menus no longer cut off long labels, popovers keep a margin from the screen edge, and object pickers no longer show an empty row.
+- Search boxes use a clear button that matches the theme.
 - Switching an object to another variant (for example an MTA route from Local to MX) no longer fails with "name: required": unchanged immutable fields are now sent with the new variant.
 
 ## [2.0.6] - 2026-11-13
