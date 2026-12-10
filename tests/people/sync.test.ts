@@ -7,9 +7,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bulkFailure,
   bulkState,
+  bulkVisible,
   divisionRows,
   domainChoices,
+  domainSource,
+  editDraft,
   mergeDomains,
   passState,
   settingsPatch,
@@ -24,12 +28,7 @@ const settings: SyncSettings = {
   divisionDomains: { '1': 'one.ua', '9': 'gone.ua' },
   addressFieldInternalName: 'corp',
 };
-const draft = (over: object = {}) => ({
-  defaultDomain: 'x.ua',
-  domainEdits: {} as Record<string, string | null>,
-  addressField: 'corp',
-  ...over,
-});
+const draft = (over: object = {}) => ({ domainEdits: {} as Record<string, string | null>, ...over });
 
 test('division map: edits over the whole stored map; entries of divisions no longer listed stay', () => {
   assert.deepEqual(mergeDomains(settings.divisionDomains, { '2': 'two.ua' }), {
@@ -153,4 +152,66 @@ test('status polling: never under 30 s; stops when the helper refuses (older hel
   assert.equal(statusPollMs({ status: 0 }), STATUS_POLL_MS);
   assert.equal(statusPollMs({ status: 404 }), false);
   assert.equal(statusPollMs({ status: 403 }), false);
+});
+
+test('only edited fields are changes: another admin’s newer values are not reverted', () => {
+  // Opened on `settings`, edited one rule; meanwhile someone changed everything else.
+  const d = editDraft(draft(), settings, { domainEdits: { '1': 'new.ua' } });
+  const newer: SyncSettings = {
+    defaultDomain: 'other.ua',
+    divisionDomains: { '1': 'one.ua', '5': 'five.ua' },
+    addressFieldInternalName: 'other_field',
+  };
+  assert.deepEqual(settingsPatch(newer, d), { divisionDomains: { '1': 'new.ua', '5': 'five.ua' } });
+  assert.deepEqual(settingsPatch(newer, editDraft(draft(), settings, { addressField: 'mine' })), {
+    addressFieldInternalName: 'mine',
+  });
+});
+
+test('an edit put back to the stored value is no edit any more', () => {
+  let d = editDraft(draft(), settings, { defaultDomain: 'y.ua', domainEdits: { '1': null }, addressField: '' });
+  assert.deepEqual(d, { defaultDomain: 'y.ua', domainEdits: { '1': null }, addressField: '' });
+  d = editDraft(d, settings, {
+    defaultDomain: 'x.ua',
+    domainEdits: { '1': 'one.ua', '7': null },
+    addressField: 'corp',
+  });
+  assert.deepEqual(d, { domainEdits: {} });
+  assert.deepEqual(editDraft(draft(), { ...settings, addressFieldInternalName: null }, { addressField: '' }), {
+    domainEdits: {},
+  });
+});
+
+test('where a domain is chosen from: loading is not «refused»', () => {
+  assert.equal(domainSource(true, undefined, null), 'loading');
+  assert.equal(domainSource(true, ['a.ua'], null), 'list');
+  assert.equal(domainSource(true, ['a.ua'], new Error('refetch')), 'list');
+  assert.equal(domainSource(true, undefined, new Error('x')), 'text');
+  assert.equal(domainSource(false, undefined, null), 'text');
+});
+
+test('«create all» refused: what is known about the request', () => {
+  assert.equal(bulkFailure({ status: 409 }), 'refused');
+  assert.equal(bulkFailure({ status: 400 }), 'refused');
+  assert.equal(bulkFailure({ status: 503 }), 'refused');
+  assert.equal(bulkFailure({ status: 404 }), 'gone');
+  assert.equal(bulkFailure({ status: 0 }), 'unknown');
+  assert.equal(bulkFailure({ status: 502 }), 'unknown');
+  assert.equal(bulkFailure(new Error('x')), 'unknown');
+});
+
+test('the outcome of «create all» stays visible: queued, or finished in the last day and not dismissed', () => {
+  const at = '2026-12-10T09:00:00.000Z';
+  const now = Date.parse(at);
+  const done = status({ bulkFinishedAt: at, bulkResult: result });
+  const hour = 3_600_000;
+  assert.equal(bulkVisible(status({}), null, now), false);
+  assert.equal(bulkVisible(done, null, now + hour), true);
+  assert.equal(bulkVisible(done, null, now - 60_000), true, 'server clock ahead');
+  assert.equal(bulkVisible(done, at, now + hour), false, 'dismissed');
+  assert.equal(bulkVisible(done, '2026-12-09T09:00:00.000Z', now + hour), true, 'an earlier one was dismissed');
+  assert.equal(bulkVisible(done, null, now + 25 * hour), false);
+  assert.equal(bulkVisible(status({ bulkFinishedAt: at, bulkError: 'x' }), null, now), true);
+  const req = { itemId: 1, count: 3, requestedAt: at };
+  assert.equal(bulkVisible(status({ bulkRequest: req, bulkFinishedAt: at }), at, now + 25 * hour), true);
 });

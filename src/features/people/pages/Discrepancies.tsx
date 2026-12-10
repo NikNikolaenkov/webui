@@ -12,12 +12,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 import { usePeopleAccess } from '../access';
-import { AddressList, BulkCreateButton, BulkProgress } from '../components/BulkCreate';
+import { AddressList, BulkCreateButton, BulkCreateMessages, BulkOutcome } from '../components/BulkCreate';
+import { useBulkCreate, type BulkCreate } from '../components/useBulkCreate';
 import { DecisionDialog, type Decision } from '../components/DecisionDialog';
 import { Choice } from '../components/fields';
-import { ErrorNote, KV, Loading, Notice, PageHeader } from '../components/parts';
+import { Attention, ErrorNote, KV, Loading, Notice, PageHeader } from '../components/parts';
 import { PasswordDialog } from '../components/PasswordDialog';
 import {
+  addNotice,
   applyNotices,
   bulkItems,
   decisions,
@@ -26,18 +28,11 @@ import {
   type ApplyResult,
   type Discrepancy,
   type DiscrepancyState,
+  type ItemNotice,
   type Translate,
 } from '../discrepancies';
 import type { Person } from '../model';
-import {
-  personPath,
-  useDiscrepancies,
-  usePeople,
-  useRefreshAfterSync,
-  useRefreshPeople,
-  useSyncStatus,
-  useUnits,
-} from '../queries';
+import { personPath, useDiscrepancies, usePeople, useRefreshAfterSync, useRefreshPeople, useUnits } from '../queries';
 import { formatDate } from '../styles';
 
 /** What the PeopleForce sync leaves to a person: each item with what happened and the two decisions. */
@@ -49,11 +44,11 @@ export function DiscrepanciesPage() {
   const list = useDiscrepancies(state);
   const people = usePeople();
   const units = useUnits();
-  const status = useSyncStatus();
   const refresh = useRefreshPeople();
   useRefreshAfterSync();
+  const bulk = useBulkCreate();
   const [deciding, setDeciding] = useState<{ item: Discrepancy; decision: Decision } | null>(null);
-  const [notices, setNotices] = useState<string[]>([]);
+  const [notices, setNotices] = useState<ItemNotice[]>([]);
   // A rehire's new password: only here, shown once, dropped on close.
   const [password, setPassword] = useState<{ value: string; account: string | null } | null>(null);
 
@@ -75,8 +70,19 @@ export function DiscrepanciesPage() {
       const person = typeof cardId === 'string' ? byCard.get(cardId) : undefined;
       setPassword({ value, account: person?.accountEmail ?? null });
     }
-    setNotices(applyNotices(result, tr));
-    toast({ variant: 'success', title: t('people.discrepancies.appliedToast', 'Applied') });
+    const warnings = applyNotices(result, tr);
+    setNotices((all) => addNotice(all, item, warnings, tr));
+    if (warnings.length) {
+      toast({
+        variant: 'warning',
+        title: t('people.discrepancies.appliedWarnings', 'Applied with warnings: {{who}}', {
+          who: describeDiscrepancy(item, tr).who,
+        }),
+        description: warnings.join('; '),
+      });
+    } else {
+      toast({ variant: 'success', title: t('people.discrepancies.appliedToast', 'Applied') });
+    }
     void refresh();
   };
 
@@ -102,21 +108,26 @@ export function DiscrepanciesPage() {
       />
 
       {notices.length > 0 && (
-        <div role="alert" className="rounded-xl bg-warning-soft p-4 text-sm">
+        <Attention key={notices.length} onDismiss={() => setNotices([])}>
           <p className="font-medium">{t('people.discrepancies.warnings', 'Applied, but with warnings:')}</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {notices.map((n) => (
-              <li key={n}>{n}</li>
+          <ul className="mt-1 space-y-2">
+            {notices.map((n, i) => (
+              <li key={i}>
+                <p className="font-medium">
+                  {n.who} ({t('people.discrepancies.number', 'No. {{id}}', { id: n.id })})
+                </p>
+                <ul className="list-disc space-y-1 pl-5">
+                  {n.texts.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </li>
             ))}
           </ul>
-          <Button size="sm" variant="outline" className="mt-2" onClick={() => setNotices([])}>
-            {t('people.org.close', 'Close')}
-          </Button>
-        </div>
+        </Attention>
       )}
-      {status.data && (status.data.bulkRequest || items.some((i) => i.kind === 'bulk_create')) && (
-        <BulkProgress status={status.data} />
-      )}
+      <BulkCreateMessages bulk={bulk} />
+      <BulkOutcome />
       {list.error && <ErrorNote error={list.error} onRetry={() => void list.refetch()} />}
 
       {list.isLoading ? (
@@ -135,6 +146,7 @@ export function DiscrepanciesPage() {
                 item={item}
                 people={byCard}
                 unitName={unitName}
+                bulk={bulk}
                 stateLabel={stateLabel[item.state] ?? item.state}
                 may={decisions(item, role)}
                 onDecide={(decision) => setDeciding({ item, decision })}
@@ -151,7 +163,6 @@ export function DiscrepanciesPage() {
           onClose={() => setDeciding(null)}
           onApplied={(result) => applied(deciding.item, result)}
           onRejected={() => {
-            setNotices([]);
             toast({ variant: 'success', title: t('people.discrepancies.rejectedToast', 'Rejected') });
             void refresh();
           }}
@@ -171,6 +182,7 @@ function Item({
   item,
   people,
   unitName,
+  bulk,
   stateLabel,
   may,
   onDecide,
@@ -178,6 +190,7 @@ function Item({
   item: Discrepancy;
   people: Map<string, Person>;
   unitName: Map<string, string>;
+  bulk: BulkCreate;
   stateLabel: string;
   may: ReturnType<typeof decisions>;
   onDecide: (decision: Decision) => void;
@@ -239,7 +252,7 @@ function Item({
 
       {item.state === 'open' ? (
         <div className="mt-4 flex flex-wrap items-start gap-2">
-          {may.bulk && <BulkCreateButton item={item} />}
+          {may.bulk && <BulkCreateButton item={item} bulk={bulk} />}
           {may.apply && (
             <Button size="sm" onClick={() => onDecide('apply')}>
               <Check aria-hidden />

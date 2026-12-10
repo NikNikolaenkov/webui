@@ -10,83 +10,56 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQueryClient } from '@tanstack/react-query';
 import { MailPlus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/button';
-import { toast } from '@/hooks/use-toast';
-import { peopleApi } from '../api';
-import { describeError } from '../client';
 import { bulkSnapshot, type BulkSnapshot, type Discrepancy } from '../discrepancies';
-import { peopleKeys, useRefreshPeople, useSyncStatus } from '../queries';
+import { useSyncStatus } from '../queries';
 import { formatDate } from '../styles';
-import { bulkState, type SyncStatus } from '../sync';
+import { bulkState, bulkVisible, type SyncStatus } from '../sync';
+import { Attention } from './parts';
+import type { BulkCreate } from './useBulkCreate';
 
-export function BulkCreateButton({ item }: { item: Discrepancy }) {
+export function BulkCreateButton({ item, bulk }: { item: Discrepancy; bulk: BulkCreate }) {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const refresh = useRefreshPeople();
-  const status = useSyncStatus();
-  // The list being confirmed, as it was when the dialog opened: a refetch behind it changes neither what is shown
-  // nor what is sent.
-  const [shown, setShown] = useState<BulkSnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const mode = status.data?.mode;
-  const queued = Boolean(status.data?.bulkRequest);
-  const blocked =
-    mode && mode !== 'on'
-      ? t('people.bulk.modeOff', 'Available only while the sync mode is «on» (now: {{mode}}).', { mode })
-      : queued
-        ? t('people.bulk.alreadyQueued', 'Already queued: wait for the result.')
-        : null;
-
-  const create = async (list: BulkSnapshot) => {
-    setError(null);
-    try {
-      const { itemId, count } = await peopleApi.bulkCreate(list);
-      const requestedAt = new Date().toISOString();
-      // The status as it was read, plus the request just accepted (its age stays: the rest of it is not newer).
-      client.setQueryData<SyncStatus>(
-        peopleKeys.syncStatus,
-        (s) => s && { ...s, bulkRequest: { itemId, count, requestedAt }, bulkError: null },
-        { updatedAt: client.getQueryState(peopleKeys.syncStatus)?.dataUpdatedAt },
-      );
-      toast({ variant: 'success', title: t('people.bulk.accepted', 'Queued: {{n}} mailboxes', { n: count }) });
-    } catch (err) {
-      setError(describeError(err, t));
-      void refresh();
-    }
-  };
-
   return (
     <div className="space-y-2">
-      {error && (
-        <p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <Button size="sm" disabled={blocked !== null} onClick={() => setShown(bulkSnapshot(item))}>
+      <Button size="sm" disabled={bulk.blocked !== null} onClick={() => bulk.setShown(bulkSnapshot(item))}>
         <MailPlus aria-hidden />
         {t('people.bulk.button', 'Create all…')}
       </Button>
-      {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
+      {bulk.blocked && <p className="text-xs text-muted-foreground">{bulk.blocked}</p>}
+    </div>
+  );
+}
+
+/** The refusal message (a row of its own) and the confirmation; rendered by the page that holds `bulk`. */
+export function BulkCreateMessages({ bulk }: { bulk: BulkCreate }) {
+  const { t } = useTranslation();
+  const { shown, error } = bulk;
+  return (
+    <>
+      {error && (
+        <Attention key={error.at} onDismiss={() => bulk.setError(null)}>
+          <p>{error.text}</p>
+        </Attention>
+      )}
       {shown && (
         <ConfirmDialog
           open
-          onOpenChange={(open) => !open && setShown(null)}
+          onOpenChange={(open) => !open && bulk.setShown(null)}
           title={t('people.bulk.title', 'Create mailboxes: {{n}}?', { n: shown.items.length })}
           description={t(
             'people.bulk.text',
             'Within a minute the sync re-reads everyone on this list from PeopleForce and creates a mailbox for each, regardless of the daily limit and without a password (it is issued later on the card). Whoever already has an account is linked to it.',
           )}
           confirmLabel={t('people.bulk.confirm', 'Create all: {{n}}', { n: shown.items.length })}
-          onConfirm={() => create(shown)}
+          onConfirm={() => bulk.create(shown)}
         >
           <AddressList items={shown.items} />
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }
 
@@ -107,6 +80,44 @@ export function AddressList({ items }: { items: BulkSnapshot['items'] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+const DISMISSED_KEY = 'people-bulk-dismissed';
+
+function readDismissed(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** On «Розбіжності»: a request in work, then its outcome until dismissed (also after a reload, for a day). */
+export function BulkOutcome() {
+  const { t } = useTranslation();
+  const status = useSyncStatus();
+  // The finish time of the run whose outcome was closed (nothing personal), remembered for the next visit.
+  const [dismissed, setDismissed] = useState(readDismissed);
+  const s = status.data;
+  if (!s || !bulkVisible(s, dismissed, status.dataUpdatedAt)) return null;
+  const dismiss = () => {
+    setDismissed(s.bulkFinishedAt);
+    try {
+      if (s.bulkFinishedAt) localStorage.setItem(DISMISSED_KEY, s.bulkFinishedAt);
+    } catch {
+      // Storage refused: closed until the next visit only.
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <BulkProgress status={s} />
+      {!s.bulkRequest && (
+        <Button size="sm" variant="outline" onClick={dismiss}>
+          {t('people.bulk.hide', 'Hide the result')}
+        </Button>
+      )}
+    </div>
   );
 }
 

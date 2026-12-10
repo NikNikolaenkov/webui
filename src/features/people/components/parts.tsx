@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -115,6 +115,24 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
           {t('common.retry', 'Retry')}
         </Button>
       )}
+    </div>
+  );
+}
+
+/** Something the person must not miss: scrolls itself into view when it appears (remount it by key to repeat). */
+export function Attention({ children, onDismiss }: { children: ReactNode; onDismiss: () => void }) {
+  const { t } = useTranslation();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Not returned: newer browsers give back a promise, which is no clean-up function.
+    void box.current?.scrollIntoView({ block: 'center' });
+  }, []);
+  return (
+    <div ref={box} role="alert" className="rounded-xl bg-warning-soft p-4 text-sm">
+      {children}
+      <Button type="button" size="sm" variant="outline" className="mt-2" onClick={onDismiss}>
+        {t('people.org.close', 'Close')}
+      </Button>
     </div>
   );
 }

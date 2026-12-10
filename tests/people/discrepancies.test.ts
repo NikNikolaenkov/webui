@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addNotice,
   applyNotices,
   bulkItems,
   bulkSnapshot,
@@ -179,4 +180,14 @@ test('menu count: whichever of the status and the open list was read last', () =
   assert.equal(openCount({ count: 5, at: 30 }, null), 5);
   assert.equal(openCount(null, { count: 3, at: 20 }), 3);
   assert.equal(openCount(null, null), null);
+});
+
+test('warnings pile up with whose they are, until dismissed', () => {
+  const one = addNotice([], item('terminate', KINDS.terminate!), ['w1'], t);
+  const two = addNotice(one, item('create_failed', { pfId: 113 }, { id: 8 }), ['w2', 'w3'], t);
+  assert.equal(two.length, 2);
+  assert.match(two[0]!.who, /Хтось Інший/);
+  assert.match(two[1]!.who, /113/);
+  assert.deepEqual(two[1]!.texts, ['w2', 'w3']);
+  assert.equal(addNotice(two, item('terminate', {}), [], t), two, 'no warnings: nothing changes');
 });

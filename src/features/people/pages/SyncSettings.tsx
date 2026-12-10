@@ -24,7 +24,8 @@ import type { Schema } from '@/types/schema';
 import { usePeopleAccess } from '../access';
 import { peopleApi } from '../api';
 import { describeError } from '../client';
-import { BulkCreateButton, BulkProgress } from '../components/BulkCreate';
+import { BulkCreateButton, BulkCreateMessages, BulkProgress } from '../components/BulkCreate';
+import { useBulkCreate } from '../components/useBulkCreate';
 import { Choice, Field } from '../components/fields';
 import { Dash, ErrorNote, KV, Loading, Notice, PageHeader, Section } from '../components/parts';
 import { bulkSnapshot } from '../discrepancies';
@@ -32,6 +33,7 @@ import { PEOPLE_VIEWS } from '../menu';
 import {
   peopleKeys,
   sectionPath,
+  syncSettingsQuery,
   useDiscrepancies,
   useDivisions,
   useRefreshAfterSync,
@@ -43,10 +45,11 @@ import {
   bulkState,
   divisionRows,
   domainChoices,
+  domainSource,
+  editDraft,
   passState,
   settingsPatch,
   type SettingsDraft,
-  type SyncSettings,
   type SyncStatus,
 } from '../sync';
 
@@ -260,12 +263,14 @@ function BulkSection() {
   const list = useDiscrepancies('open');
   const status = useSyncStatus();
   useRefreshAfterSync();
+  const bulk = useBulkCreate();
   const item = list.data?.find((d) => bulkSnapshot(d));
   const snapshot = item && bulkSnapshot(item);
   const state = status.data ? bulkState(status.data) : null;
   return (
     <Section title={t('people.bulk.section', 'Mass mailbox creation')}>
       <div className="space-y-3">
+        <BulkCreateMessages bulk={bulk} />
         {status.data && <BulkProgress status={status.data} />}
         {list.error && <ErrorNote error={list.error} onRetry={() => void list.refetch()} />}
         {item && snapshot ? (
@@ -273,7 +278,7 @@ function BulkSection() {
             <p className="text-sm">
               {t('people.bulk.waiting', 'Mailboxes waiting for your decision: {{n}}.', { n: snapshot.items.length })}
             </p>
-            <BulkCreateButton item={item} />
+            <BulkCreateButton item={item} bulk={bulk} />
           </>
         ) : (
           list.data &&
@@ -286,18 +291,21 @@ function BulkSection() {
 
 // ---------- settings ----------
 
-const draftOf = (s: SyncSettings): SettingsDraft => ({
-  defaultDomain: s.defaultDomain,
-  domainEdits: {},
-  addressField: s.addressFieldInternalName ?? '',
-});
+const NO_EDITS: SettingsDraft = { domainEdits: {} };
 
-/** The mail domains of the server, from the admin UI's own object list; null when this admin may not list them. */
-function useMailDomains(schema: Schema): string[] | null {
+interface MailDomains {
+  source: 'loading' | 'list' | 'text';
+  names: string[];
+}
+
+/** The mail domains of the server, from the admin UI's own object list. */
+function useMailDomains(schema: Schema): MailDomains {
   const canGet = useCanAccess('x:Domain', 'Get');
   const canQuery = useCanAccess('x:Domain', 'Query');
-  const query = useQuery({ ...objectOptionsQuery(schema, 'x:Domain'), enabled: canGet && canQuery });
-  return query.data ? query.data.map((d) => d.label.toLowerCase()) : null;
+  const allowed = canGet && canQuery;
+  const query = useQuery({ ...objectOptionsQuery(schema, 'x:Domain'), enabled: allowed });
+  const names = query.data?.map((d) => d.label.toLowerCase());
+  return { source: domainSource(allowed, names, query.error), names: names ?? [] };
 }
 
 function SettingsSection({ schema }: { schema: Schema }) {
@@ -306,7 +314,7 @@ function SettingsSection({ schema }: { schema: Schema }) {
   const settings = useSyncSettings();
   const divisions = useDivisions();
   const domains = useMailDomains(schema);
-  const [draft, setDraft] = useState<SettingsDraft | null>(null);
+  const [draft, setDraft] = useState<SettingsDraft>(NO_EDITS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -323,10 +331,9 @@ function SettingsSection({ schema }: { schema: Schema }) {
     );
   }
 
-  const form = draft ?? draftOf(stored);
-  const edit = (change: Partial<SettingsDraft>) => setDraft({ ...form, ...change });
+  const edit = (change: Partial<SettingsDraft>) => setDraft((d) => editDraft(d, stored, change));
   const rows = divisionRows(divisions.data, stored.divisionDomains);
-  const patch = settingsPatch(stored, form);
+  const patch = settingsPatch(stored, draft);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -334,8 +341,10 @@ function SettingsSection({ schema }: { schema: Schema }) {
     setBusy(true);
     setError(null);
     try {
-      client.setQueryData(peopleKeys.syncSettings, await peopleApi.updateSyncSettings(patch));
-      setDraft(null);
+      // The edits go onto the settings as they are now: the division map is sent whole, so it must not be an old one.
+      const now = settingsPatch(await client.fetchQuery({ ...syncSettingsQuery, staleTime: 0 }), draft);
+      if (now) client.setQueryData(peopleKeys.syncSettings, await peopleApi.updateSyncSettings(now));
+      setDraft(NO_EDITS);
       toast({ variant: 'success', title: t('people.sync.saved', 'Settings saved') });
     } catch (err) {
       setError(describeError(err, t));
@@ -347,6 +356,20 @@ function SettingsSection({ schema }: { schema: Schema }) {
   return (
     <Section title={t('people.sync.settings', 'Settings')}>
       <form className="space-y-5" onSubmit={(e) => void save(e)}>
+        {domains.source === 'loading' && (
+          <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            {t('people.sync.domainsLoading', 'Loading the domains of the server…')}
+          </p>
+        )}
+        {domains.source === 'text' && (
+          <p className="rounded-lg bg-warning-soft p-3 text-sm">
+            {t(
+              'people.sync.domainsUnknown',
+              'The list of the server’s domains is not available to you: type the domain, the helper checks that it exists.',
+            )}
+          </p>
+        )}
         <Field
           label={t('people.sync.defaultDomain', 'Default domain')}
           hint={t('people.sync.defaultDomainHint', 'For new mailboxes of people whose division has no rule below.')}
@@ -356,7 +379,7 @@ function SettingsSection({ schema }: { schema: Schema }) {
               id={id}
               required
               domains={domains}
-              value={form.defaultDomain}
+              value={draft.defaultDomain ?? stored.defaultDomain}
               onChange={(v) => edit({ defaultDomain: v ?? '' })}
             />
           )}
@@ -382,7 +405,7 @@ function SettingsSection({ schema }: { schema: Schema }) {
               <tbody>
                 {rows.map((row) => {
                   const name = row.name ?? t('people.sync.divisionId', 'Division No. {{id}}', { id: row.id });
-                  const edited = form.domainEdits[row.id];
+                  const edited = draft.domainEdits[row.id];
                   return (
                     <tr key={row.id} className="border-t border-border first:border-t-0">
                       <th scope="row" className="py-1.5 pr-3 text-left font-normal">
@@ -399,7 +422,7 @@ function SettingsSection({ schema }: { schema: Schema }) {
                           domains={domains}
                           noneLabel={t('people.sync.byDefault', '— default —')}
                           value={edited !== undefined ? edited : (stored.divisionDomains[row.id] ?? null)}
-                          onChange={(v) => edit({ domainEdits: { ...form.domainEdits, [row.id]: v } })}
+                          onChange={(v) => edit({ domainEdits: { [row.id]: v } })}
                         />
                       </td>
                     </tr>
@@ -426,7 +449,7 @@ function SettingsSection({ schema }: { schema: Schema }) {
             <Input
               id={id}
               maxLength={200}
-              value={form.addressField}
+              value={draft.addressField ?? stored.addressFieldInternalName ?? ''}
               onChange={(e) => edit({ addressField: e.target.value })}
             />
           )}
@@ -448,7 +471,7 @@ function SettingsSection({ schema }: { schema: Schema }) {
               variant="outline"
               disabled={busy}
               onClick={() => {
-                setDraft(null);
+                setDraft(NO_EDITS);
                 setError(null);
               }}
             >
@@ -461,7 +484,7 @@ function SettingsSection({ schema }: { schema: Schema }) {
   );
 }
 
-/** A choice among the server's domains, or a text field when they are not known (the helper checks the name). */
+/** A choice among the server's domains; a text field only when they cannot be listed. */
 function DomainInput({
   id,
   ariaLabel,
@@ -473,14 +496,14 @@ function DomainInput({
 }: {
   id?: string;
   ariaLabel?: string;
-  domains: string[] | null;
+  domains: MailDomains;
   value: string | null;
   noneLabel?: string;
   required?: boolean;
   onChange: (value: string | null) => void;
 }) {
   const { t } = useTranslation();
-  if (!domains) {
+  if (domains.source === 'text') {
     return (
       <Input
         id={id}
@@ -497,14 +520,16 @@ function DomainInput({
       id={id}
       ariaLabel={ariaLabel}
       value={value}
+      disabled={domains.source === 'loading'}
       noneLabel={noneLabel}
       // '' is the select itself losing its value, never a choice: it must not remove a rule.
       onChange={(v) => v !== '' && onChange(v)}
-      options={domainChoices(domains, value).map((d) => ({
+      options={domainChoices(domains.names, value).map((d) => ({
         value: d.value,
-        label: d.missing
-          ? t('people.sync.domainMissing', '{{domain}} (not on the server)', { domain: d.value })
-          : d.value,
+        label:
+          d.missing && domains.source === 'list'
+            ? t('people.sync.domainMissing', '{{domain}} (not on the server)', { domain: d.value })
+            : d.value,
       }))}
     />
   );

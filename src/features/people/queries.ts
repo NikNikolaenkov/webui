@@ -107,8 +107,12 @@ export function useOpenDiscrepancyCount(): number | null {
 }
 
 /** Administrators only. */
-export const useSyncSettings = () =>
-  useQuery({ ...base, queryKey: peopleKeys.syncSettings, queryFn: ({ signal }) => peopleApi.syncSettings(signal) });
+export const syncSettingsQuery = queryOptions({
+  ...base,
+  queryKey: peopleKeys.syncSettings,
+  queryFn: ({ signal }) => peopleApi.syncSettings(signal),
+});
+export const useSyncSettings = () => useQuery(syncSettingsQuery);
 /** PeopleForce itself answers here: 503 when it is down, shown with a retry button. */
 export const useDivisions = () =>
   useQuery({

@@ -107,6 +107,25 @@ export function bulkState(s: SyncStatus): BulkState | null {
     : { kind: 'failed', at: s.bulkFinishedAt, error: s.bulkError };
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Whether «Розбіжності» shows bulkState: a request in work, or a run of the last day whose outcome is not dismissed. */
+export function bulkVisible(s: SyncStatus, dismissed: string | null, now: number): boolean {
+  if (s.bulkRequest) return true;
+  if (!s.bulkFinishedAt || s.bulkFinishedAt === dismissed) return false;
+  return now - Date.parse(s.bulkFinishedAt) < DAY_MS;
+}
+
+/**
+ * Why «Створити всі» was not accepted: `refused` — by the helper, nothing is created; `gone` — it has no such open
+ * list any more, nothing is created; `unknown` — no clear answer, the request may have been queued.
+ */
+export function bulkFailure(error: unknown): 'refused' | 'gone' | 'unknown' {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (status === 404) return 'gone';
+  return typeof status === 'number' && ((status >= 400 && status < 500) || status === 503) ? 'refused' : 'unknown';
+}
+
 // ---------- settings ----------
 
 const domain = (s: string) => s.trim().toLowerCase();
@@ -141,10 +160,26 @@ export function divisionRows(divisions: readonly Division[] | undefined, rules: 
   return [...listed, ...rest];
 }
 
+/** Only what the administrator has edited: the rest follows the stored settings, also when those change meanwhile. */
 export interface SettingsDraft {
-  defaultDomain: string;
+  defaultDomain?: string;
   domainEdits: Record<string, string | null>;
-  addressField: string;
+  addressField?: string;
+}
+
+/** The draft with one more edit; a value put back to the stored one is no edit any more. */
+export function editDraft(draft: SettingsDraft, stored: SyncSettings, change: Partial<SettingsDraft>): SettingsDraft {
+  const next: SettingsDraft = { ...draft, ...change, domainEdits: { ...draft.domainEdits } };
+  for (const [id, value] of Object.entries({ ...draft.domainEdits, ...change.domainEdits })) {
+    if ((domain(value ?? '') || null) === (stored.divisionDomains[id] ?? null)) delete next.domainEdits[id];
+    else next.domainEdits[id] = value;
+  }
+  if (next.defaultDomain !== undefined && domain(next.defaultDomain) === stored.defaultDomain)
+    delete next.defaultDomain;
+  if (next.addressField !== undefined && next.addressField.trim() === (stored.addressFieldInternalName ?? '')) {
+    delete next.addressField;
+  }
+  return next;
 }
 
 const sameMap = (a: Record<string, string>, b: Record<string, string>) =>
@@ -156,12 +191,26 @@ const sameMap = (a: Record<string, string>, b: Record<string, string>) =>
  */
 export function settingsPatch(stored: SyncSettings, draft: SettingsDraft): Partial<SyncSettings> | null {
   const patch: Partial<SyncSettings> = {};
-  if (domain(draft.defaultDomain) !== stored.defaultDomain) patch.defaultDomain = domain(draft.defaultDomain);
+  if (draft.defaultDomain !== undefined && domain(draft.defaultDomain) !== stored.defaultDomain) {
+    patch.defaultDomain = domain(draft.defaultDomain);
+  }
   const domains = mergeDomains(stored.divisionDomains, draft.domainEdits);
   if (!sameMap(domains, stored.divisionDomains)) patch.divisionDomains = domains;
-  const field = draft.addressField.trim() || null;
-  if (field !== stored.addressFieldInternalName) patch.addressFieldInternalName = field;
+  if (draft.addressField !== undefined) {
+    const field = draft.addressField.trim() || null;
+    if (field !== stored.addressFieldInternalName) patch.addressFieldInternalName = field;
+  }
   return Object.keys(patch).length ? patch : null;
+}
+
+/** Domains are chosen from the server's list; typed only when this admin cannot have it (no permission, an error). */
+export function domainSource(
+  allowed: boolean,
+  list: readonly string[] | undefined,
+  error: unknown,
+): 'loading' | 'list' | 'text' {
+  if (list) return 'list';
+  return allowed && !error ? 'loading' : 'text';
 }
 
 /** The domains to choose from, with the current value even if the server does not have it. */

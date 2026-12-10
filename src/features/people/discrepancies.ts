@@ -278,6 +278,20 @@ export function applyNotices(r: ApplyResult, t: Translate): string[] {
   return [...new Set(notices)];
 }
 
+/** Warnings kept on the page, with whose item they are about. */
+export interface ItemNotice {
+  id: number;
+  who: string;
+  texts: string[];
+}
+
+/** One more item's warnings after the earlier ones; none → the same list. */
+export function addNotice(notices: ItemNotice[], d: Discrepancy, texts: string[], t: Translate): ItemNotice[] {
+  if (!texts.length) return notices;
+  const { title, who } = describeDiscrepancy(d, t);
+  return [...notices, { id: d.id, who: `${who} — ${title}`, texts }];
+}
+
 /** Open items for the menu: the status and the list count the same things; whichever was read last. */
 export function openCount(
   status: { count: number; at: number } | null,
