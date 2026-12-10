@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-// «Персонал»: every view is CustomComponent/People*[/<id>] (registered in MainContent). The section is shown only
+// «Персонал»: every view is CustomComponent/People*[/<id>] (registered in extensions/pages.ts). The section is shown only
 // to helper roles; a direct link without a role gets a notice, and the helper refuses the data anyway.
 
 import { useTranslation } from 'react-i18next';
+import type { PageProps } from '@/extensions/types';
 import { usePeopleAccess } from './access';
 import { describeError, PeopleApiError } from './client';
 import { ErrorNote, Notice } from './components/parts';
@@ -28,6 +29,13 @@ function decodeId(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+const VIEW_PREFIX = 'CustomComponent/';
+
+/** The section as a page of extensions/pages.ts: the component name (with any id) is the rest of the view name. */
+export function PeopleRoute({ viewName }: PageProps) {
+  return <PeopleSection component={viewName.slice(VIEW_PREFIX.length)} />;
 }
 
 export function PeopleSection({ component }: { component: string }) {

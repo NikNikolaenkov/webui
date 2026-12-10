@@ -61,13 +61,19 @@ jobs:
           git config user.email "uk-sync@users.noreply.github.com"
           git remote add upstream "$UPSTREAM"
           git fetch --no-tags upstream main
+          # A WebUI newer than our server must not reach it: take the newest upstream commit STALWART_TAG can run.
+          target=$(bash tools/ci/newest-compatible.sh upstream/main "${STALWART_TAG#v}")
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          if [ "$target" != "$(git rev-parse upstream/main)" ]; then
+            echo "Апстрім вимагає сервера, новішого за ${STALWART_TAG}; беремо $(git rev-parse --short "$target")." >> "$GITHUB_STEP_SUMMARY"
+          fi
           before=$(git rev-parse HEAD)
-          if ! git merge --no-edit upstream/main; then
+          if ! git merge --no-edit "$target"; then
             git merge --abort || true
             open=$(gh issue list --state open --search "\"$CONFLICT_TITLE\" in:title" --json number --jq length)
             if [ "$open" = "0" ]; then
               gh issue create --title "$CONFLICT_TITLE" \
-                --body "Нічна синхронізація не змогла злити \`upstream/main\` ($(git rev-parse --short upstream/main)) у \`uk\`. Злити вручну й розв'язати конфлікт; запуск: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+                --body "Нічна синхронізація не змогла злити апстрім ($(git rev-parse --short "$target")) у \`uk\`. Злити вручну й розв'язати конфлікт; запуск: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             fi
             echo "::error::Конфлікт злиття з апстрімом"; exit 1
           fi
@@ -121,6 +127,9 @@ jobs:
           (cd dist && zip -qr ../webui.zip .)
           unzip -p webui.zip stalwart-app.json > "$RUNNER_TEMP/app.json"
           node -e 'const m=require(process.argv[1]); if (m.id!=="webui" || !String(m.version).startsWith("2.")) { console.error(m); process.exit(1) }' "$RUNNER_TEMP/app.json"
+          # The same rule for what is about to be published, whatever was merged by hand.
+          [ "$(bash tools/ci/newest-compatible.sh HEAD "${STALWART_TAG#v}")" = "$(git rev-parse HEAD)" ] \
+            || { echo "::error::Бандл вимагає сервера, новішого за ${STALWART_TAG}"; exit 1; }
           sha256sum webui.zip > webui.zip.sha256
 
       - name: Push uk and mirror main
@@ -135,12 +144,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TARGET=${{ steps.merge.outputs.target }}
           version=$(node -p "require('./package.json').version")
           tag="uk-v${version}-${GITHUB_RUN_NUMBER}"
           sha=$(git rev-parse HEAD)
           gh release create "$tag" webui.zip webui.zip.sha256 \
             --target "$sha" --title "$tag" --latest=false \
-            --notes "Stalwart WebUI ${version} (апстрім $(git rev-parse --short upstream/main)) з українською мовою. Коміт ${sha}."
+            --notes "Stalwart WebUI ${version} (апстрім $(git rev-parse --short "$TARGET")) з українською мовою. Коміт ${sha}."
           if gh release view uk-latest >/dev/null 2>&1; then
             gh release upload uk-latest webui.zip webui.zip.sha256 --clobber
             gh release edit uk-latest --notes "Останній збірний бандл: ${tag}."
