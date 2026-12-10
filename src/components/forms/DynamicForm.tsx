@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SEL
  */
 
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Check, Loader2, RefreshCw, Trash2 } from 'lucide-react';
@@ -19,15 +19,22 @@ import { FormProvider } from '@/components/forms/FormProvider';
 import { FormSections } from '@/components/forms/FormSections';
 import { UnsavedChangesDialog } from '@/components/forms/UnsavedChangesDialog';
 import { formFieldLabels } from '@/components/forms/formLogic';
-import { useDynamicForm, type DynamicFormModel } from '@/components/forms/useDynamicForm';
-import type { RenderableSection } from '@/components/forms/formLogic';
+import { useDynamicForm, type DynamicFormModel, type DynamicFormOptions } from '@/components/forms/useDynamicForm';
+import type { FieldValues, RenderableSection } from '@/components/forms/formLogic';
+import { withDestroyContentsNotice } from '@/lib/destroyContents';
 import { cn } from '@/lib/utils';
 
 const SECTION_INDEX_MIN = 3;
 
-interface DynamicFormProps {
+export interface AfterSectionsProps {
+  data: FieldValues;
+  readOnly: boolean;
+}
+
+interface DynamicFormProps extends DynamicFormOptions {
   viewName: string;
   objectId: string | null;
+  afterSections?: ComponentType<AfterSectionsProps>;
 }
 
 function capitalize(text: string): string {
@@ -132,14 +139,23 @@ function Loading({ label }: { label: string }) {
   );
 }
 
-export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
+export function DynamicForm({
+  viewName,
+  objectId,
+  accountId,
+  fieldOverrides,
+  createValues,
+  showCreatedValues,
+  afterSections: AfterSections,
+}: DynamicFormProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const canUpdate = useCanAccess(viewName, 'Update');
   const canDestroy = useCanAccess(viewName, 'Destroy');
-  const model = useDynamicForm(viewName, objectId);
+  const model = useDynamicForm(viewName, objectId, { accountId, fieldOverrides, createValues, showCreatedValues });
   const { schema, resolved, mode, isSingleton, state, isDirty, saving, loading, loadError } = model;
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [pendingInput, setPendingInput] = useState(false);
   const title = useFormTitle(model);
   const sectionPrefix = useId();
   const wide = useSyncExternalStore(subscribeWide, isWide, () => false);
@@ -150,6 +166,7 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
   const isCreate = mode === 'create';
   const readOnly = !isCreate && !canUpdate;
   const canDelete = !isCreate && !isSingleton && canDestroy;
+  const hasChanges = isDirty || pendingInput;
   const subtitle = (model.parentForm ?? model.variantForm)?.subtitle;
   const errorText = state.generalError ?? loadError;
   const header = (
@@ -207,7 +224,15 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
 
       <div className={cn(showIndex && 'xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:items-start xl:gap-6')}>
         {showIndex && wide && <SectionIndex sections={model.sections} sectionId={sectionId} />}
-        <div className="space-y-3.5">
+        <div
+          className="space-y-3.5"
+          onInput={(e) => {
+            if (!pendingInput && e.target instanceof Node && e.currentTarget.contains(e.target)) setPendingInput(true);
+          }}
+          onBlur={() => {
+            if (pendingInput) setPendingInput(false);
+          }}
+        >
           <FormProvider
             schema={schema}
             mode={mode}
@@ -223,12 +248,14 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
               errors={state.fieldErrors}
               readOnly={readOnly}
               onFieldChange={model.setField}
+              renderers={fieldOverrides?.render}
               variant={
                 sch.type === 'multiple'
                   ? { variants: sch.variants, value: state.variant, onChange: model.setVariant }
                   : undefined
               }
             />
+            {AfterSections && <AfterSections data={state.data} readOnly={readOnly} />}
           </FormProvider>
         </div>
       </div>
@@ -249,8 +276,13 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
             <FloatingActionDivider />
           </>
         )}
-        {isDirty && (
-          <span className="flex items-center gap-2 px-2 text-[13px] text-ink-muted max-sm:hidden">
+        {!readOnly && (
+          <span
+            className={cn(
+              'flex items-center gap-2 px-2 text-[13px] text-ink-muted max-sm:hidden',
+              !hasChanges && 'invisible',
+            )}
+          >
             <FloatingActionDot />
             {t('form.unsavedChangesLabel', 'Unsaved changes')}
           </span>
@@ -264,7 +296,7 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
             size="sm"
             className="shadow-none"
             onClick={() => void model.save()}
-            disabled={saving || (!isCreate && !isDirty)}
+            disabled={saving || (!isCreate && !hasChanges)}
           >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -283,10 +315,11 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
         onOpenChange={setDeleteConfirmOpen}
         variant="destructive"
         title={t('form.deleteTitle', 'Delete {{name}}?', { name: capitalize(deleteLabel) })}
-        description={t(
-          'form.deleteDescription',
-          'This action cannot be undone. This will permanently delete this {{name}}.',
-          { name: deleteLabel },
+        description={withDestroyContentsNotice(
+          t('form.deleteDescription', 'This action cannot be undone. This will permanently delete this {{name}}.', {
+            name: deleteLabel,
+          }),
+          resolved.object.objectName,
         )}
         confirmLabel={t('common.delete', 'Delete')}
         onConfirm={model.remove}
