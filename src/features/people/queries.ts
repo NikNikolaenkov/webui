@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef } from 'react';
 import { peopleApi, PeopleApiError } from './api';
+import { openCount, type DiscrepancyState } from './discrepancies';
 import { PEOPLE_SECTION, PEOPLE_VIEWS } from './menu';
+import { statusPollMs, STATUS_POLL_MS } from './sync';
 
 const ROOT = 'people-helper';
 
@@ -23,6 +25,11 @@ export const peopleKeys = {
   archive: [ROOT, 'archive'] as const,
   sheetsStatus: [ROOT, 'sheets-status'] as const,
   mirrors: [ROOT, 'mirrors'] as const,
+  discrepancies: (state: DiscrepancyState) => [ROOT, 'discrepancies', state] as const,
+  syncSettings: [ROOT, 'sync-settings'] as const,
+  divisions: [ROOT, 'divisions'] as const,
+  /** Outside `all` on purpose: a refresh after every change must not ask for the expensive status again. */
+  syncStatus: ['people-helper-status'] as const,
 };
 
 /** Helper refusals (4xx) are answers, not glitches: no retries for them. */
@@ -66,6 +73,51 @@ export const useSheetsStatus = () =>
 export const useMirrors = () =>
   useQuery({ ...base, queryKey: peopleKeys.mirrors, queryFn: ({ signal }) => peopleApi.mirrors(signal) });
 
+const discrepanciesQuery = (state: DiscrepancyState) =>
+  queryOptions({
+    ...base,
+    queryKey: peopleKeys.discrepancies(state),
+    queryFn: ({ signal }) => peopleApi.listDiscrepancies(state, signal),
+  });
+export const useDiscrepancies = (state: DiscrepancyState) => useQuery(discrepanciesQuery(state));
+
+/**
+ * The sync status: expensive on the server, so one shared query without retries, polled every STATUS_POLL_MS while
+ * something shows it and the tab is visible (refetchInterval pauses in a hidden tab).
+ */
+export const useSyncStatus = () =>
+  useQuery({
+    queryKey: peopleKeys.syncStatus,
+    queryFn: ({ signal }) => peopleApi.syncStatus(signal),
+    retry: false,
+    staleTime: STATUS_POLL_MS,
+    refetchInterval: (query) => statusPollMs(query.state.error),
+    refetchIntervalInBackground: false,
+  });
+
+/** Open «Розбіжності» this person may see, for the menu; null when unknown. */
+export function useOpenDiscrepancyCount(): number | null {
+  const status = useSyncStatus();
+  // Only reads what the «Розбіжності» page has loaded (it is fresher right after a decision); never fetches itself.
+  const list = useQuery({ ...discrepanciesQuery('open'), enabled: false });
+  return openCount(
+    status.data ? { count: status.data.openDiscrepancies, at: status.dataUpdatedAt } : null,
+    list.data ? { count: list.data.length, at: list.dataUpdatedAt } : null,
+  );
+}
+
+/** Administrators only. */
+export const useSyncSettings = () =>
+  useQuery({ ...base, queryKey: peopleKeys.syncSettings, queryFn: ({ signal }) => peopleApi.syncSettings(signal) });
+/** PeopleForce itself answers here: 503 when it is down, shown with a retry button. */
+export const useDivisions = () =>
+  useQuery({
+    queryKey: peopleKeys.divisions,
+    queryFn: ({ signal }) => peopleApi.listDivisions(signal),
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+
 /** After any change: the registry is small, refetch what is on screen. */
 export function useRefreshPeople() {
   const client = useQueryClient();
@@ -74,3 +126,16 @@ export function useRefreshPeople() {
 
 export const personPath = (cardId: string) => `/${PEOPLE_SECTION}/${PEOPLE_VIEWS.people}/${encodeURIComponent(cardId)}`;
 export const sectionPath = (view: string) => `/${PEOPLE_SECTION}/${view}`;
+
+/** A finished pass or «Створити всі» changes people and items: reads them again when the status says one ended. */
+export function useRefreshAfterSync(): void {
+  const { data } = useSyncStatus();
+  const refresh = useRefreshPeople();
+  const finished = data ? `${data.lastPass?.finishedAt} ${data.bulkFinishedAt}` : null;
+  const seen = useRef(finished);
+  useEffect(() => {
+    if (finished === null) return;
+    if (seen.current !== null && seen.current !== finished) void refresh();
+    seen.current = finished;
+  }, [finished, refresh]);
+}

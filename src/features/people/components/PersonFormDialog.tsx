@@ -17,7 +17,8 @@ import { peopleApi, type CreatePersonInput } from '../api';
 import { buildCustomPatch, cardFields, withDraft } from '../custom';
 import { useFields } from '../queries';
 import { emptyForm, formToPatch, personToForm, type Person, type PersonForm, type Unit } from '../model';
-import { Choice, Field, Rows } from './fields';
+import { isLinked, unlockedWork } from '../locks';
+import { Choice, Field, LockedField, Rows } from './fields';
 import { CustomFieldInputs, FieldsLoadFailed } from './CustomFields';
 import { describeError } from '../client';
 
@@ -37,6 +38,7 @@ export function PersonFormDialog({ person, units, people, withHr, onClose, onSav
   const [form, setForm] = useState<PersonForm>(() => (person ? personToForm(person) : emptyForm()));
   const [withAccount, setWithAccount] = useState(true);
   const [login, setLogin] = useState('');
+  const [issuePassword, setIssuePassword] = useState(false);
   const [unitId, setUnitId] = useState<string | null>(null);
   const [managerCardId, setManagerCardId] = useState<string | null>(null);
   const [hr, setHr] = useState({ birthday: '', phone: '', notes: '' });
@@ -56,6 +58,8 @@ export function PersonFormDialog({ person, units, people, withHr, onClose, onSav
     (setter: typeof setWorkDrafts) =>
     (id: string, draft: string | undefined): void =>
       setter((d) => withDraft(d, id, draft));
+  const locked = isLinked(person);
+  const withLabel = (value: string, label: string) => (label ? `${value} (${label})` : value);
   const set = <K extends keyof PersonForm>(key: K, value: PersonForm[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const submit = async (e: FormEvent) => {
@@ -73,10 +77,12 @@ export function PersonFormDialog({ person, units, people, withHr, onClose, onSav
       }
       const custom = work.ok && Object.keys(work.patch).length ? { custom: work.patch } : {};
       if (person) {
-        onSaved(await peopleApi.updatePerson(person.cardId, { ...patch, ...custom }));
+        onSaved(await peopleApi.updatePerson(person.cardId, { ...unlockedWork(person, patch), ...custom }));
       } else {
         const input: CreatePersonInput = {
-          ...(withAccount && login.trim() ? { account: { login: login.trim() } } : {}),
+          ...(withAccount && login.trim()
+            ? { account: { login: login.trim(), ...(issuePassword ? { issuePassword: true as const } : {}) } }
+            : {}),
           card: { ...patch, ...custom, unitId, managerCardId },
         };
         const hrExtra = hrCustom.ok && Object.keys(hrCustom.patch).length ? { custom: hrCustom.patch } : {};
@@ -110,16 +116,36 @@ export function PersonFormDialog({ person, units, people, withHr, onClose, onSav
           </DialogTitle>
         </DialogHeader>
         <form id="people-person-form" className="space-y-4" onSubmit={(e) => void submit(e)}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('people.field.fullName', 'Full name')}>
-              {(id) => (
-                <Input id={id} required value={form.fullName} onChange={(e) => set('fullName', e.target.value)} />
-              )}
-            </Field>
-            <Field label={t('people.field.title', 'Position')}>
-              {(id) => <Input id={id} value={form.title} onChange={(e) => set('title', e.target.value)} />}
-            </Field>
-          </div>
+          {locked && person ? (
+            <div className="space-y-4 rounded-xl bg-muted/60 p-4">
+              <p className="text-xs text-muted-foreground">
+                {t('people.pf.locked', 'These fields come from PeopleForce: change them there.')}
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <LockedField label={t('people.field.fullName', 'Full name')} values={[person.fullName]} />
+                <LockedField label={t('people.field.title', 'Position')} values={person.title ? [person.title] : []} />
+                <LockedField
+                  label={t('people.field.emails', 'Work emails')}
+                  values={person.emails.map((e) => withLabel(e.address, e.label ?? ''))}
+                />
+                <LockedField
+                  label={t('people.field.phones', 'Work phones')}
+                  values={person.phones.map((x) => withLabel(x.number, x.label ?? ''))}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t('people.field.fullName', 'Full name')}>
+                {(id) => (
+                  <Input id={id} required value={form.fullName} onChange={(e) => set('fullName', e.target.value)} />
+                )}
+              </Field>
+              <Field label={t('people.field.title', 'Position')}>
+                {(id) => <Input id={id} value={form.title} onChange={(e) => set('title', e.target.value)} />}
+              </Field>
+            </div>
+          )}
 
           {!person && (
             <div className="grid gap-4 rounded-xl bg-muted/60 p-4 sm:grid-cols-2">
@@ -134,7 +160,7 @@ export function PersonFormDialog({ person, units, people, withHr, onClose, onSav
               {withAccount && (
                 <Field
                   label={t('people.field.login', 'Login')}
-                  hint={t('people.form.loginHint', 'Latin letters, digits, . _ -; the password is shown once')}
+                  hint={t('people.form.loginHint', 'Latin letters, digits, . _ -')}
                 >
                   {(id) => (
                     <Input
@@ -146,6 +172,28 @@ export function PersonFormDialog({ person, units, people, withHr, onClose, onSav
                     />
                   )}
                 </Field>
+              )}
+              {withAccount && (
+                <div className="flex items-start gap-2 sm:col-span-2">
+                  <Checkbox
+                    id="people-issue-password"
+                    checked={issuePassword}
+                    onCheckedChange={(v) => setIssuePassword(v === true)}
+                  />
+                  <div className="space-y-1">
+                    <Label htmlFor="people-issue-password">
+                      {t('people.form.issuePassword', 'Issue a password right away')}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {issuePassword
+                        ? t('people.form.issuePasswordOn', 'The password is shown once, after the person is created.')
+                        : t(
+                            'people.form.issuePasswordOff',
+                            'The mailbox is created without a password: nobody can sign in until it is issued on the card.',
+                          )}
+                    </p>
+                  </div>
+                </div>
               )}
               <Field label={t('people.field.unit', 'Unit')}>
                 {(id) => (
@@ -172,24 +220,28 @@ export function PersonFormDialog({ person, units, people, withHr, onClose, onSav
             </div>
           )}
 
-          <Rows
-            label={t('people.field.emails', 'Work emails')}
-            rows={form.emails}
-            columns={[
-              { key: 'address', placeholder: t('people.field.address', 'address'), type: 'email' },
-              { key: 'label', placeholder: t('people.field.label', 'label') },
-            ]}
-            onChange={(rows) => set('emails', rows)}
-          />
-          <Rows
-            label={t('people.field.phones', 'Work phones')}
-            rows={form.phones}
-            columns={[
-              { key: 'number', placeholder: t('people.field.number', 'number'), type: 'tel' },
-              { key: 'label', placeholder: t('people.field.label', 'label') },
-            ]}
-            onChange={(rows) => set('phones', rows)}
-          />
+          {!locked && (
+            <>
+              <Rows
+                label={t('people.field.emails', 'Work emails')}
+                rows={form.emails}
+                columns={[
+                  { key: 'address', placeholder: t('people.field.address', 'address'), type: 'email' },
+                  { key: 'label', placeholder: t('people.field.label', 'label') },
+                ]}
+                onChange={(rows) => set('emails', rows)}
+              />
+              <Rows
+                label={t('people.field.phones', 'Work phones')}
+                rows={form.phones}
+                columns={[
+                  { key: 'number', placeholder: t('people.field.number', 'number'), type: 'tel' },
+                  { key: 'label', placeholder: t('people.field.label', 'label') },
+                ]}
+                onChange={(rows) => set('phones', rows)}
+              />
+            </>
+          )}
           <Rows
             label={t('people.field.online', 'Messengers')}
             rows={form.online}

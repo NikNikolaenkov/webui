@@ -14,6 +14,7 @@ import { DynamicIcon } from '@/components/common/DynamicIcon';
 import { EnterpriseUpsell } from '@/components/common/EnterpriseUpsell';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { PeopleMenuBadge } from '@/features/people/components/MenuBadge';
 import { useUIStore } from '@/stores/uiStore';
 import type { Layout } from '@/types/schema';
 import { activeViewName, layoutNavNodes, navNodeKey, someLink, viewPath, type NavNode } from './navTree';
@@ -69,6 +70,7 @@ function NavLink({ node, depth }: { node: Extract<NavNode, { kind: 'link' }>; de
       )}
     >
       {content}
+      <PeopleMenuBadge viewName={node.viewName} />
     </Link>
   );
 }

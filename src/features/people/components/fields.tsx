@@ -10,6 +10,7 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Dash, PfMark } from './parts';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export function Field({
@@ -27,6 +28,27 @@ export function Field({
       <Label htmlFor={id}>{label}</Label>
       {children(id)}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+/** A field PeopleForce owns: shown, never edited here. */
+export function LockedField({ label, values }: { label: ReactNode; values: string[] }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        {label}
+        <PfMark />
+      </p>
+      {values.length ? (
+        values.map((v, i) => (
+          <p key={i} className="break-words text-sm">
+            {v}
+          </p>
+        ))
+      ) : (
+        <Dash />
+      )}
     </div>
   );
 }

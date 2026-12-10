@@ -29,6 +29,10 @@ export interface Person {
   accountEmail: string | null;
   /** True when the helper may act on the account (block, delete, …). */
   managed: boolean;
+  /** Whether the helper has issued a password for the managed account; null when the account is not managed. */
+  passwordIssued: boolean | null;
+  /** The PeopleForce employee this card follows: the fields PeopleForce owns are read-only (locks.ts). */
+  peopleforceId: number | null;
   /** Work custom field values by field id (as stored; may include archived fields or ones outside the unit). */
   custom: CustomValues;
 }
@@ -49,6 +53,8 @@ export interface Unit {
   parentUnitId: string | null;
   headCardId: string | null;
   bitrixCode: string | null;
+  /** The PeopleForce department this unit mirrors: its name and parent come from there. */
+  peopleforceDepartmentId: number | null;
 }
 
 export interface LineHistoryEntry {
@@ -174,6 +180,9 @@ export function lifecycleActions(p: Person): LifecycleAction[] {
       return [];
   }
 }
+
+/** The mailbox was created without a password: nobody can sign in until «Видати пароль» (the same as a reset). */
+export const passwordMissing = (p: Person): boolean => p.managed && p.accountId !== null && p.passwordIssued === false;
 
 /** Actions whose result carries a new password, shown once. */
 export const RETURNS_PASSWORD: ReadonlySet<LifecycleAction> = new Set(['unblock', 'restore', 'resetPassword']);

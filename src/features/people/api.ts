@@ -21,6 +21,8 @@ import type { LifecycleAction, ArchivedPerson, AuditEntry, HrCard, Line, Person,
 import type { MoveTarget } from './tree';
 import type { ExportResult, ImportPreview, ImportResult, MirrorReport, MirrorStatus, SheetsStatus } from './exchange';
 import type { PeopleRole } from './menu';
+import type { ApplyResult, BulkSnapshot, Discrepancy, DiscrepancyState } from './discrepancies';
+import type { Division, SyncSettings, SyncStatus } from './sync';
 
 export { PeopleApiError } from './client';
 
@@ -70,7 +72,8 @@ export interface LifecycleResult {
 }
 
 export interface CreatePersonInput {
-  account?: { login: string };
+  /** Without issuePassword the mailbox is created without a usable password (issued later on the card). */
+  account?: { login: string; issuePassword?: true };
   card: WorkPatch & { unitId?: string | null; managerCardId?: string | null };
   hrCard?: Partial<Omit<HrCard, 'cardId' | 'custom'>> & { custom?: Record<string, unknown> };
 }
@@ -93,12 +96,12 @@ export const peopleApi = {
   getPerson: (id: string, signal?: AbortSignal) => peopleFetch<Person>(`/people/${enc(id)}`, { signal }),
   createPerson: (input: CreatePersonInput) =>
     peopleFetch<{ person: Person; password?: string }>('/people', { method: 'POST', body: input }),
-  updatePerson: (id: string, patch: WorkPatch) =>
+  updatePerson: (id: string, patch: Partial<WorkPatch>) =>
     peopleFetch<Person>(`/people/${enc(id)}`, { method: 'PATCH', body: patch }),
   movePerson: (id: string, target: MoveTarget) =>
     peopleFetch<Person>(`/people/${enc(id)}/move`, { method: 'POST', body: target }),
   getHr: (id: string, signal?: AbortSignal) => peopleFetch<HrCard>(`/people/${enc(id)}/hr`, { signal }),
-  putHr: (id: string, hr: Omit<HrCard, 'cardId' | 'custom'> & { custom?: Record<string, unknown> }) =>
+  putHr: (id: string, hr: Partial<Omit<HrCard, 'cardId' | 'custom'>> & { custom?: Record<string, unknown> }) =>
     peopleFetch<HrCard>(`/people/${enc(id)}/hr`, { method: 'PUT', body: hr }),
   lifecycle: (id: string, action: LifecycleAction) =>
     peopleFetch<LifecycleResult>(`/people/${enc(id)}/${LIFECYCLE_PATH[action]}`, { method: 'POST' }),
@@ -133,6 +136,30 @@ export const peopleApi = {
     ),
   archive: (signal?: AbortSignal) =>
     peopleFetch<{ people: ArchivedPerson[] }>('/archive', { signal }).then((r) => r.people),
+
+  // «Розбіжності» and the PeopleForce sync. A rehire's new password is in the apply result once: callers show it and
+  // keep it only in component state (never a query or mutation cache).
+  listDiscrepancies: (state: DiscrepancyState, signal?: AbortSignal) =>
+    peopleFetch<{ discrepancies: Discrepancy[] }>(`/discrepancies?state=${enc(state)}`, { signal }).then(
+      (r) => r.discrepancies,
+    ),
+  applyDiscrepancy: (id: number) => peopleFetch<ApplyResult>(`/discrepancies/${id}/apply`, { method: 'POST' }),
+  rejectDiscrepancy: (id: number, note: string) =>
+    peopleFetch<{ discrepancy: Discrepancy }>(`/discrepancies/${id}/reject`, { method: 'POST', body: { note } }),
+  /** «Створити всі»: exactly the list the administrator was shown; 409 when it is no longer the same. */
+  bulkCreate: ({ itemId, listHash }: BulkSnapshot) =>
+    peopleFetch<{ queued: true; itemId: number; count: number }>('/peopleforce/bulk-create', {
+      method: 'POST',
+      body: { itemId, listHash },
+    }),
+  syncStatus: (signal?: AbortSignal) => peopleFetch<SyncStatus>('/peopleforce/status', { signal }),
+  syncNow: () => peopleFetch<{ queued: true; running: boolean }>('/peopleforce/sync', { method: 'POST' }),
+  syncSettings: (signal?: AbortSignal) => peopleFetch<SyncSettings>('/peopleforce/settings', { signal }),
+  /** `divisionDomains` REPLACES the whole map: see settingsPatch. */
+  updateSyncSettings: (patch: Partial<SyncSettings>) =>
+    peopleFetch<SyncSettings>('/peopleforce/settings', { method: 'PATCH', body: patch }),
+  listDivisions: (signal?: AbortSignal) =>
+    peopleFetch<{ divisions: Division[] }>('/peopleforce/divisions', { signal }).then((r) => r.divisions),
 
   // Google Sheets exchange. Rows travel in the request body only; the HR export (hr: true) is HR/admin only.
   sheetsStatus: (signal?: AbortSignal) => peopleFetch<SheetsStatus>('/sheets/status', { signal }),

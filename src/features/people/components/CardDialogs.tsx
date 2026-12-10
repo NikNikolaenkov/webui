@@ -21,8 +21,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { peopleApi } from '../api';
 import { buildCustomPatch, cardFields, withDraft, type FieldDef } from '../custom';
 import type { HrCard, Person, Unit } from '../model';
-import { moveError, type MoveTarget } from '../tree';
-import { Choice, Field, Rows } from './fields';
+import { isLinked, unlockedHr } from '../locks';
+import { moveError, subordinatesOf, type MoveTarget } from '../tree';
+import { Choice, Field, LockedField, Rows } from './fields';
+import { formatDate } from '../styles';
 import { CustomFieldInputs, FieldsLoadFailed } from './CustomFields';
 import { describeError } from '../client';
 
@@ -97,6 +99,9 @@ export function MoveDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const below = subordinatesOf(people, person.cardId);
+  const linkedBelow = people.some((p) => below.has(p.cardId) && isLinked(p));
+
   const submit = async () => {
     if (!target) return setError(t('people.move.pick', 'Choose where to move'));
     const to: MoveTarget = kind === 'unit' ? { unitId: target } : { managerCardId: target };
@@ -125,7 +130,10 @@ export function MoveDialog({
   return (
     <FormDialog
       title={t('people.move.title', 'Move {{name}}', { name: person.fullName })}
-      description={t('people.move.text', 'Subordinates move together with the person.')}
+      description={[
+        t('people.move.text', 'Subordinates move together with the person.'),
+        ...(linkedBelow ? [t('people.org.linkedStay', 'Subordinates from PeopleForce keep their unit.')] : []),
+      ].join(' ')}
       busy={busy}
       error={error}
       onClose={onClose}
@@ -250,6 +258,7 @@ export function UnitDialog({
 /** The HR card (personal fields). Rendered only for HR and admins. */
 export function HrDialog({
   cardId,
+  linked,
   hr,
   fields,
   fieldsFailed = false,
@@ -259,6 +268,8 @@ export function HrDialog({
   onDone,
 }: {
   cardId: string;
+  /** The card follows PeopleForce: birthday and personal contacts are read-only. */
+  linked: boolean;
   hr: HrCard;
   /** Definitions of the HR custom fields, the person's unit and all units (which fields concern them). */
   fields: FieldDef[];
@@ -290,10 +301,12 @@ export function HrDialog({
     setError(null);
     try {
       await peopleApi.putHr(cardId, {
-        birthday: birthday || null,
-        personalEmails: emails.map((e) => e.value.trim()).filter(Boolean),
-        personalPhones: phones.map((p) => p.value.trim()).filter(Boolean),
-        notes: notes.trim() || null,
+        ...unlockedHr(linked, {
+          birthday: birthday || null,
+          personalEmails: emails.map((e) => e.value.trim()).filter(Boolean),
+          personalPhones: phones.map((p) => p.value.trim()).filter(Boolean),
+          notes: notes.trim() || null,
+        }),
         ...(Object.keys(custom.patch).length ? { custom: custom.patch } : {}),
       });
       onDone();
@@ -313,21 +326,37 @@ export function HrDialog({
       onClose={onClose}
       onSubmit={() => void submit()}
     >
-      <Field label={t('people.field.birthday', 'Date of birth')}>
-        {(id) => <Input id={id} type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} />}
-      </Field>
-      <Rows
-        label={t('people.field.personalEmails', 'Personal emails')}
-        rows={emails}
-        columns={[{ key: 'value', placeholder: t('people.field.address', 'address'), type: 'email' }]}
-        onChange={setEmails}
-      />
-      <Rows
-        label={t('people.field.personalPhones', 'Personal phones')}
-        rows={phones}
-        columns={[{ key: 'value', placeholder: t('people.field.number', 'number'), type: 'tel' }]}
-        onChange={setPhones}
-      />
+      {linked ? (
+        <div className="space-y-4 rounded-xl bg-muted/60 p-4">
+          <p className="text-xs text-muted-foreground">
+            {t('people.pf.locked', 'These fields come from PeopleForce: change them there.')}
+          </p>
+          <LockedField
+            label={t('people.field.birthday', 'Date of birth')}
+            values={hr.birthday ? [formatDate(hr.birthday)] : []}
+          />
+          <LockedField label={t('people.field.personalEmails', 'Personal emails')} values={hr.personalEmails} />
+          <LockedField label={t('people.field.personalPhones', 'Personal phones')} values={hr.personalPhones} />
+        </div>
+      ) : (
+        <>
+          <Field label={t('people.field.birthday', 'Date of birth')}>
+            {(id) => <Input id={id} type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} />}
+          </Field>
+          <Rows
+            label={t('people.field.personalEmails', 'Personal emails')}
+            rows={emails}
+            columns={[{ key: 'value', placeholder: t('people.field.address', 'address'), type: 'email' }]}
+            onChange={setEmails}
+          />
+          <Rows
+            label={t('people.field.personalPhones', 'Personal phones')}
+            rows={phones}
+            columns={[{ key: 'value', placeholder: t('people.field.number', 'number'), type: 'tel' }]}
+            onChange={setPhones}
+          />
+        </>
+      )}
       <Field label={t('people.field.notes', 'HR notes')}>
         {(id) => <Textarea id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}
       </Field>

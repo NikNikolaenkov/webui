@@ -67,3 +67,12 @@ test('confirm text: unit under a unit', () => {
   assert.equal(text.title, 'Move HR under Sales?');
   assert.equal(text.description, 'Nested units and their people move with it.');
 });
+
+test('confirm text: subordinates linked to PeopleForce keep their unit, and the dialog says so', () => {
+  const withLinked = people.map((p) => (p.cardId === 's2' ? { ...p, peopleforceId: 5, managerCardId: 's1' } : p));
+  const move = { kind: 'person', cardId: 's1', target: { unitId: 'hr' } } as const;
+  assert.match(moveText(move, withLinked, units, t).description, /PeopleForce/);
+  assert.doesNotMatch(moveText(move, people, units, t).description, /PeopleForce/);
+  const same = { kind: 'person', cardId: 's1', target: { managerCardId: 'hh' } } as const;
+  assert.doesNotMatch(moveText(same, withLinked, units, t).description, /PeopleForce/, 'the unit does not change');
+});

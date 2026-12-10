@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 import { peopleApi } from '../api';
-import { lifecycleActions, RETURNS_PASSWORD, type LifecycleAction, type Person } from '../model';
+import { lifecycleActions, passwordMissing, RETURNS_PASSWORD, type LifecycleAction, type Person } from '../model';
 import { useRefreshPeople } from '../queries';
 import { formatDate } from '../styles';
 import { PasswordDialog } from './PasswordDialog';
@@ -61,12 +61,25 @@ export function LifecycleActions({ person }: { person: Person }) {
       ),
       confirm: t('people.lifecycle.restore', 'Restore'),
     },
-    resetPassword: {
-      label: t('people.lifecycle.resetPassword', 'Reset password'),
-      title: t('people.lifecycle.resetTitle', 'Reset the password of {{name}}?', { name: person.fullName }),
-      description: t('people.lifecycle.resetText', 'The current password stops working; the new one is shown once.'),
-      confirm: t('people.lifecycle.resetPassword', 'Reset password'),
-    },
+    resetPassword: passwordMissing(person)
+      ? {
+          label: t('people.lifecycle.issuePassword', 'Issue a password'),
+          title: t('people.lifecycle.issueTitle', 'Issue a password to {{name}}?', { name: person.fullName }),
+          description: t(
+            'people.lifecycle.issueText',
+            'The new password is shown once. If the person already signs in to this mailbox, the current password stops working.',
+          ),
+          confirm: t('people.lifecycle.issuePassword', 'Issue a password'),
+        }
+      : {
+          label: t('people.lifecycle.resetPassword', 'Reset password'),
+          title: t('people.lifecycle.resetTitle', 'Reset the password of {{name}}?', { name: person.fullName }),
+          description: t(
+            'people.lifecycle.resetText',
+            'The current password stops working; the new one is shown once.',
+          ),
+          confirm: t('people.lifecycle.resetPassword', 'Reset password'),
+        },
   };
 
   const run = async (action: LifecycleAction) => {

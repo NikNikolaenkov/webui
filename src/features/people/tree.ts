@@ -10,6 +10,7 @@
 export interface TreePerson {
   cardId: string;
   managerCardId: string | null;
+  peopleforceId?: number | null;
 }
 
 export interface TreeUnit {
@@ -17,6 +18,7 @@ export interface TreeUnit {
   name: string;
   parentUnitId: string | null;
   headCardId: string | null;
+  peopleforceDepartmentId?: number | null;
 }
 
 export type MoveTarget = { unitId: string } | { managerCardId: string };

@@ -9,12 +9,14 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, MoveRight, Pencil, Phone } from 'lucide-react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 import { usePeopleAccess } from '../access';
 import { peopleApi } from '../api';
 import { isHrRole, PEOPLE_VIEWS } from '../menu';
-import { cardSections, shouldLoadHr, type Line } from '../model';
+import { isLinked } from '../locks';
+import { cardSections, passwordMissing, shouldLoadHr, type Line } from '../model';
 import {
   personPath,
   sectionPath,
@@ -34,7 +36,7 @@ import { Choice } from '../components/fields';
 import { HrDialog, MoveDialog } from '../components/CardDialogs';
 import { CustomFieldRows } from '../components/CustomFields';
 import { LifecycleActions } from '../components/LifecycleActions';
-import { Dash, ErrorNote, KV, Loading, PageHeader, Section, StatusBadge } from '../components/parts';
+import { Dash, ErrorNote, KV, Loading, PageHeader, PfMark, Section, StatusBadge } from '../components/parts';
 import { PersonFormDialog } from '../components/PersonFormDialog';
 import { describeError, PeopleApiError } from '../client';
 
@@ -118,6 +120,15 @@ export function PersonPage({ cardId }: { cardId: string }) {
   };
   const manager = p.managerCardId ? nameOf.get(p.managerCardId) : undefined;
   const dates = Object.entries(p.statusDates);
+  const linked = isLinked(p);
+  const pf = (label: string) =>
+    linked ? (
+      <>
+        {label} <PfMark />
+      </>
+    ) : (
+      label
+    );
 
   return (
     <div className="space-y-3.5">
@@ -138,7 +149,7 @@ export function PersonPage({ cardId }: { cardId: string }) {
               {initials(p.fullName)}
             </span>
             <span className="min-w-0">
-              {p.fullName} <StatusBadge status={p.status} />
+              {p.fullName} {linked && <PfMark />} <StatusBadge status={p.status} />
             </span>
           </span>
         }
@@ -149,10 +160,12 @@ export function PersonPage({ cardId }: { cardId: string }) {
               <Pencil aria-hidden />
               {t('people.card.edit', 'Edit')}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setDialog('move')}>
-              <MoveRight aria-hidden />
-              {t('people.card.move', 'Move')}
-            </Button>
+            {!linked && (
+              <Button variant="outline" size="sm" onClick={() => setDialog('move')}>
+                <MoveRight aria-hidden />
+                {t('people.card.move', 'Move')}
+              </Button>
+            )}
             <LifecycleActions person={p} />
           </>
         }
@@ -171,6 +184,11 @@ export function PersonPage({ cardId }: { cardId: string }) {
                 <KV label={t('people.field.status', 'Status')}>
                   <StatusBadge status={p.status} />
                 </KV>
+                {passwordMissing(p) && (
+                  <KV label={t('people.field.password', 'Password')}>
+                    <Badge variant="destructive">{t('people.password.notIssued', 'Password not issued')}</Badge>
+                  </KV>
+                )}
                 {dates.map(([k, v]) => (
                   <KV key={k} label={t(`people.dates.${k}`, k)}>
                     {formatDate(v, true)}
@@ -191,9 +209,9 @@ export function PersonPage({ cardId }: { cardId: string }) {
           {sections.includes('work') && (
             <Section title={t('people.section.work', 'Work card')}>
               <dl>
-                <KV label={t('people.field.title', 'Position')}>{p.title ?? <Dash />}</KV>
-                <KV label={t('people.field.unit', 'Unit')}>{path.map((u) => u.name).join(' › ') || <Dash />}</KV>
-                <KV label={t('people.field.manager', 'Manager')}>
+                <KV label={pf(t('people.field.title', 'Position'))}>{p.title ?? <Dash />}</KV>
+                <KV label={pf(t('people.field.unit', 'Unit'))}>{path.map((u) => u.name).join(' › ') || <Dash />}</KV>
+                <KV label={pf(t('people.field.manager', 'Manager'))}>
                   {manager ? (
                     <Link className="hover:underline" to={personPath(manager.cardId)}>
                       {manager.fullName}
@@ -202,7 +220,7 @@ export function PersonPage({ cardId }: { cardId: string }) {
                     <Dash />
                   )}
                 </KV>
-                <KV label={t('people.field.emails', 'Work emails')}>
+                <KV label={pf(t('people.field.emails', 'Work emails'))}>
                   {p.emails.length ? (
                     p.emails.map((e) => (
                       <div key={e.address}>
@@ -214,7 +232,7 @@ export function PersonPage({ cardId }: { cardId: string }) {
                     <Dash />
                   )}
                 </KV>
-                <KV label={t('people.field.phones', 'Work phones')}>
+                <KV label={pf(t('people.field.phones', 'Work phones'))}>
                   {p.phones.length ? (
                     p.phones.map((x) => (
                       <div key={x.number}>
@@ -339,13 +357,13 @@ export function PersonPage({ cardId }: { cardId: string }) {
               ) : (
                 hr.data && (
                   <dl>
-                    <KV label={t('people.field.birthday', 'Date of birth')}>
+                    <KV label={pf(t('people.field.birthday', 'Date of birth'))}>
                       {hr.data.birthday ? formatDate(hr.data.birthday) : <Dash />}
                     </KV>
-                    <KV label={t('people.field.personalEmails', 'Personal emails')}>
+                    <KV label={pf(t('people.field.personalEmails', 'Personal emails'))}>
                       {hr.data.personalEmails.join(', ') || <Dash />}
                     </KV>
-                    <KV label={t('people.field.personalPhones', 'Personal phones')}>
+                    <KV label={pf(t('people.field.personalPhones', 'Personal phones'))}>
                       {hr.data.personalPhones.join(', ') || <Dash />}
                     </KV>
                     <KV label={t('people.field.notes', 'HR notes')}>{hr.data.notes ?? <Dash />}</KV>
@@ -408,6 +426,7 @@ export function PersonPage({ cardId }: { cardId: string }) {
       {dialog === 'hr' && hr.data && (
         <HrDialog
           cardId={cardId}
+          linked={linked}
           hr={hr.data}
           fields={fields.data ?? []}
           fieldsFailed={fieldsFailed}

@@ -81,3 +81,9 @@ test('a helper policy refusal shows the section with a single entry (configurati
   assert.ok(people);
   assert.deepEqual(links(people), [PEOPLE_VIEWS.people]);
 });
+
+test('sync settings link only for admin', () => {
+  assert.ok(links(section('admin')).includes(PEOPLE_VIEWS.sync));
+  assert.ok(!links(section('hr')).includes(PEOPLE_VIEWS.sync));
+  assert.ok(!links(section('support')).includes(PEOPLE_VIEWS.sync));
+});

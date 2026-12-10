@@ -11,6 +11,7 @@ import {
   filterPeople,
   formToPatch,
   lifecycleActions,
+  passwordMissing,
   personToForm,
   shouldLoadHr,
   type Person,
@@ -121,4 +122,13 @@ test('people search and filters', () => {
   assert.deepEqual(ids({ unitId: 'u2' }), ['c2', 'c3']);
   assert.deepEqual(ids({ status: 'blocked' }), ['c2']);
   assert.deepEqual(ids({ unitId: 'u2', status: 'deleted', query: 'анна' }), ['c3']);
+});
+
+test('password not issued: only a managed account the helper reports so', () => {
+  const p = (over: object) => ({ managed: true, accountId: 'a', passwordIssued: false, ...over }) as Person;
+  assert.equal(passwordMissing(p({})), true);
+  assert.equal(passwordMissing(p({ passwordIssued: true })), false);
+  assert.equal(passwordMissing(p({ passwordIssued: null })), false);
+  assert.equal(passwordMissing(p({ passwordIssued: undefined })), false, 'older helper');
+  assert.equal(passwordMissing(p({ managed: false })), false);
 });

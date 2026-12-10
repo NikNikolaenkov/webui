@@ -65,6 +65,16 @@ export function KV({ label, children }: { label: ReactNode; children: ReactNode 
   );
 }
 
+/** Next to a value PeopleForce owns: it is changed there, not here. */
+export function PfMark() {
+  const { t } = useTranslation();
+  return (
+    <span className="whitespace-nowrap rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+      {t('people.pf.mark', 'from PeopleForce')}
+    </span>
+  );
+}
+
 export function Dash() {
   return <span className="text-muted-foreground">—</span>;
 }
@@ -101,7 +111,7 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
     <div role="alert" className="rounded-xl bg-destructive-soft p-4 text-sm text-destructive">
       <p>{describeError(error, t)}</p>
       {onRetry && (
-        <Button size="sm" variant="outline" className="mt-2" onClick={onRetry}>
+        <Button type="button" size="sm" variant="outline" className="mt-2" onClick={onRetry}>
           {t('common.retry', 'Retry')}
         </Button>
       )}
