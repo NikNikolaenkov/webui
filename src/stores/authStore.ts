@@ -6,6 +6,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { getBasePath } from '@/lib/basePath';
 
 export interface AccountInfo {
   name: string;
@@ -147,7 +148,8 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'stalwart-auth',
+      // /admin and /account share the origin but are different OAuth clients: a token of one must not serve the other.
+      name: `stalwart-auth:${getBasePath()}`,
       storage: {
         getItem: (name) => {
           const value = sessionStorage.getItem(name);
